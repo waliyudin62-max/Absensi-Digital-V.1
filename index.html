@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scanner Absensi Siswa</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 520px; margin: 24px auto; padding: 0 16px; }
+    .row { display: flex; gap: 8px; margin-bottom: 12px; }
+    button { padding: 10px 14px; cursor: pointer; }
+    #reader { width: 100%; margin-top: 12px; }
+    #hasil { margin-top: 16px; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <h2>Scanner Absensi Masuk / Pulang</h2>
+  <div class="row">
+    <select id="mode">
+      <option value="Masuk">Absen Masuk</option>
+      <option value="Pulang">Absen Pulang</option>
+    </select>
+    <button id="btnStart" type="button">Aktifkan Kamera</button>
+    <button id="btnStop" type="button" disabled>Stop</button>
+  </div>
+  <div id="reader"></div>
+  <div id="hasil">Menunggu scan...</div>
+
+  <script>
+    const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxHyZPxMn9f43HwF34prw2ttec7dajwUMtLsvk_wZPl5AYkgwP5oLGlfau9yPHo-bFY/exec';
+    let scanner = null;
+    let lockScan = false;
+
+    function kirimAbsen(nisn, mode) {
+      const cbName = 'cb_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+      const script = document.createElement('script');
+      window[cbName] = (res) => {
+        delete window[cbName];
+        script.remove();
+        lockScan = false;
+        if (res && res.success) {
+          const d = res.data || {};
+          const jam = mode === 'Pulang' ? d.jamPulang : d.jamMasuk;
+          document.getElementById('hasil').innerHTML =
+            `<b>${d.nama}</b> (${d.kelas})<br>NISN: ${d.nisn}<br>Mode: ${mode} | Jam: ${jam}<br>Status: ${d.status}`;
+        } else {
+          document.getElementById('hasil').innerHTML =
+            `<b>Gagal:</b> ${(res && res.message) || 'Tidak terdaftar'}`;
+        }
+      };
+      const url = `${APPS_SCRIPT_URL}?nisn=${encodeURIComponent(nisn)}&mode=${encodeURIComponent(mode)}&callback=${cbName}`;
+      script.src = url;
+      document.body.appendChild(script);
+    }
+
+    document.getElementById('btnStart').addEventListener('click', async () => {
+      if (scanner) return;
+      scanner = new Html5Qrcode('reader');
+      await scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 250, height: 180 } },
+        (decodedText) => {
+          if (lockScan) return;
+          lockScan = true;
+          const mode = document.getElementById('mode').value;
+          kirimAbsen(decodedText.trim(), mode);
+        },
+        () => {}
+      );
+      document.getElementById('btnStart').disabled = true;
+      document.getElementById('btnStop').disabled = false;
+    });
+
+    document.getElementById('btnStop').addEventListener('click', async () => {
+      if (!scanner) return;
+      await scanner.stop();
+      await scanner.clear();
+      scanner = null;
+      document.getElementById('btnStart').disabled = false;
+      document.getElementById('btnStop').disabled = true;
+    });
+  </script>
+</body>
+</html>
